@@ -290,6 +290,22 @@ class Database:
                 (result_id,)
             )
 
+    def mark_result_unsynced(self, result_id: int):
+        """Mark a result as not synced (for re-sync after enrichment)."""
+        with self._get_connection() as conn:
+            conn.execute(
+                "UPDATE results SET synced_to_eagle = 0 WHERE id = ?",
+                (result_id,)
+            )
+
+    def update_result_response(self, result_id: int, response: str):
+        """Update the response text for a result."""
+        with self._get_connection() as conn:
+            conn.execute(
+                "UPDATE results SET response = ? WHERE id = ?",
+                (response, result_id)
+            )
+
     # Statistics
 
     def get_stats(self, folder_id: Optional[str] = None) -> dict:

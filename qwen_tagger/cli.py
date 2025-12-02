@@ -233,6 +233,112 @@ def check():
     run_async(_check())
 
 
+@app.command()
+def enrich(
+    folder_id: Optional[str] = typer.Option(None, "--folder-id", "-f", help="Enrich specific folder only"),
+    db_path: Optional[Path] = typer.Option(None, "--db", help="Database path")
+):
+    """Enrich artist tags with Wikidata information."""
+    from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
+    from .wikidata import WikidataClient
+
+    config = get_default_config()
+    if db_path:
+        config.database_path = db_path
+
+    db = get_database(config.database_path)
+
+    async def _enrich():
+        wikidata = WikidataClient()
+        stats = {"enriched": 0, "not_found": 0, "no_artist": 0, "failed": 0}
+
+        # Get unsynced results with tags that have artist: tags
+        # These are items that haven't been synced yet and can be enriched
+        all_results = db.get_unsynced_results(folder_id)
+
+        # Extract unique artist names from tags
+        artist_cache: dict[str, Optional[dict]] = {}
+
+        items_to_enrich = []
+        for item, result in all_results:
+            if result.prompt_type == "tags":
+                tags = [t.strip() for t in result.response.split(",")]
+                artist_tags = [t for t in tags if t.startswith("artist:")]
+                if artist_tags:
+                    artist_name = artist_tags[0].split(":", 1)[1].strip()
+                    items_to_enrich.append((item, result, artist_name, tags))
+
+        if not items_to_enrich:
+            console.print("[yellow]No items with artist tags found to enrich[/yellow]")
+            return
+
+        console.print(f"[bold]Enriching {len(items_to_enrich)} items with Wikidata...[/bold]")
+
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+            console=console
+        ) as progress:
+            task = progress.add_task("Enriching...", total=len(items_to_enrich))
+
+            for item, result, artist_name, current_tags in items_to_enrich:
+                progress.update(task, description=f"[cyan]{artist_name}[/cyan]")
+
+                try:
+                    # Check cache first
+                    if artist_name not in artist_cache:
+                        artist_info = await wikidata.search_artist(artist_name)
+                        artist_cache[artist_name] = artist_info
+
+                    artist_info = artist_cache[artist_name]
+
+                    if artist_info:
+                        # Get new tags from Wikidata
+                        new_tags = artist_info.to_tags()
+
+                        # Merge with existing tags (avoid duplicates)
+                        existing_set = set(current_tags)
+                        for tag in new_tags:
+                            if tag not in existing_set:
+                                current_tags.append(tag)
+                                existing_set.add(tag)
+
+                        # Update result in database
+                        db.update_result_response(result.id, ", ".join(current_tags))
+                        db.mark_result_unsynced(result.id)  # Mark for re-sync
+                        stats["enriched"] += 1
+                    else:
+                        stats["not_found"] += 1
+
+                except Exception as e:
+                    console.print(f"[red]Error enriching {artist_name}: {e}[/red]")
+                    stats["failed"] += 1
+
+                progress.advance(task)
+
+        await wikidata.close()
+
+        # Print summary
+        console.print()
+        table = Table(title="Enrichment Complete")
+        table.add_column("Metric", style="cyan")
+        table.add_column("Count", style="green")
+
+        table.add_row("Enriched", str(stats["enriched"]))
+        table.add_row("Artist not found", str(stats["not_found"]))
+        table.add_row("Failed", str(stats["failed"]))
+
+        console.print(table)
+
+        if stats["enriched"] > 0:
+            console.print()
+            console.print("[dim]Run 'qwen-tagger sync' to push enriched tags to Eagle[/dim]")
+
+    run_async(_enrich())
+
+
 @app.command("export")
 def export_results(
     format: str = typer.Argument("csv", help="Export format: csv"),
