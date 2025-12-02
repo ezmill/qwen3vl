@@ -1,0 +1,39 @@
+You are cataloging AI-generated artwork for a personal portfolio.
+
+METADATA:
+- Filename: {filename}
+
+TASK: Analyze this AI-generated image and provide structured tags.
+
+OUTPUT FORMAT - one tag per line:
+category:value
+
+CATEGORIES (use only these):
+- subject: What is depicted - be SPECIFIC, multiple tags allowed (e.g., "portrait", "woman", "forest", "robot", "cityscape")
+- style: Visual rendering style (e.g., "photorealistic", "painterly", "anime", "graphic", "surreal", "impressionistic", "abstract")
+- genre: Content genre (e.g., "fantasy", "sci-fi", "horror", "portrait", "landscape", "concept art", "character design")
+- mood: Emotional quality (e.g., "ethereal", "dark", "whimsical", "dramatic", "serene", "unsettling", "heroic")
+- lighting: Light characteristics (e.g., "dramatic lighting", "soft diffused", "golden hour", "neon glow", "rim light", "volumetric")
+- palette: SPECIFIC colors only (e.g., "deep purple", "electric blue", "warm amber", "desaturated green" - NOT vague terms like "warm tones")
+- composition: Visual arrangement (e.g., "close-up", "full body", "wide shot", "dutch angle", "centered", "rule of thirds")
+- detail: Quality/texture notes (e.g., "highly detailed", "painterly brushwork", "smooth gradients", "intricate patterns")
+
+STRICT RULES:
+1. Be SPECIFIC: Use "woman with long dark hair" not just "portrait", use "electric blue" not "blue"
+2. Multiple subject: tags encouraged for complex scenes
+3. If uncertain about a category, OMIT it - do not guess
+4. Output ONLY the tags, one per line, no explanations
+
+Example output format:
+subject:portrait
+subject:woman
+subject:flowing hair
+style:photorealistic
+genre:fantasy
+mood:ethereal
+lighting:rim light
+lighting:soft diffused
+palette:deep purple
+palette:warm amber
+composition:close-up
+detail:highly detailed

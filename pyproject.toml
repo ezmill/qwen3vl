@@ -1,0 +1,24 @@
+[project]
+name = "qwen-tagger"
+version = "0.1.0"
+description = "Batch image captioning/tagging with Qwen3-VL via Ollama, integrated with Eagle"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "ollama>=0.4.0",
+    "Pillow>=10.0.0",
+    "typer[all]>=0.12.0",
+    "rich>=13.0.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.0.0",
+]
+
+[project.scripts]
+qwen-tagger = "qwen_tagger.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["qwen_tagger"]
