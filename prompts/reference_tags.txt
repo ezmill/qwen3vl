@@ -13,7 +13,8 @@ OUTPUT FORMAT - one tag per line:
 category:value
 
 CATEGORIES (use only these):
-- artist: Creator name (ONLY if found in metadata OR you are highly confident from visual recognition - otherwise OMIT entirely)
+- artist: Creator name (ONLY if clearly a person's name in "Firstname Lastname" format - otherwise OMIT entirely)
+- title: Artwork title (from filename if structured, e.g., roman numerals like "X XV", single words, or descriptive phrases)
 - period: Century or era (e.g., "17th century", "medieval", "contemporary", "19th century")
 - movement: Art historical movement (e.g., "baroque", "impressionism", "dutch golden age", "romanticism", "realism")
 - subject: What is depicted - be SPECIFIC, multiple tags allowed (e.g., "drapery", "fabric folds", "curtain", "still life", "fruit", "blackberries")
@@ -30,10 +31,16 @@ STRICT RULES:
 3. If uncertain about a category, OMIT it entirely - do not guess
 4. Multiple subject: tags are encouraged for layered content
 5. Artist attribution requires evidence (metadata or unmistakable style) - when in doubt, omit
-6. Output ONLY the tags, one per line, no explanations or commentary
+6. ARTIST vs TITLE distinction:
+   - Artist names follow "First Last" pattern (e.g., "Claude Monet", "Georgia O'Keeffe")
+   - Titles are often: roman numerals (I, II, XV), single words, descriptive phrases, or "Untitled"
+   - If filename has format "title_year_medium_dimensions", the first part is TITLE not artist
+   - When uncertain between artist/title, prefer title: or omit both
+7. Output ONLY the tags, one per line, no explanations or commentary
 
 Example output format:
 artist:raphaelle peale
+title:blackberries
 period:19th century
 movement:american realism
 subject:still life

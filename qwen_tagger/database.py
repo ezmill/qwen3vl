@@ -282,6 +282,59 @@ class Database:
                 results.append((item, result))
             return results
 
+    def get_results_without_artist(self, folder_id: Optional[str] = None) -> list[tuple[ItemRecord, ResultRecord]]:
+        """Get tag results that don't contain an artist: tag."""
+        with self._get_connection() as conn:
+            if folder_id:
+                rows = conn.execute("""
+                    SELECT i.*, r.id as result_id, r.item_id, r.prompt_type,
+                           r.prompt_text, r.response, r.model, r.synced_to_eagle,
+                           r.created_at as result_created_at
+                    FROM results r
+                    JOIN items i ON r.item_id = i.id
+                    WHERE r.prompt_type = 'tags'
+                      AND r.response NOT LIKE '%artist:%'
+                      AND i.eagle_folder_id = ?
+                """, (folder_id,)).fetchall()
+            else:
+                rows = conn.execute("""
+                    SELECT i.*, r.id as result_id, r.item_id, r.prompt_type,
+                           r.prompt_text, r.response, r.model, r.synced_to_eagle,
+                           r.created_at as result_created_at
+                    FROM results r
+                    JOIN items i ON r.item_id = i.id
+                    WHERE r.prompt_type = 'tags'
+                      AND r.response NOT LIKE '%artist:%'
+                """).fetchall()
+
+            results = []
+            for row in rows:
+                row_dict = dict(row)
+                item = ItemRecord(
+                    id=row_dict["id"],
+                    eagle_item_id=row_dict["eagle_item_id"],
+                    eagle_folder_id=row_dict["eagle_folder_id"],
+                    file_path=row_dict["file_path"],
+                    file_name=row_dict["file_name"],
+                    content_signature=row_dict["content_signature"],
+                    status=row_dict["status"],
+                    error_message=row_dict["error_message"],
+                    created_at=row_dict["created_at"],
+                    processed_at=row_dict["processed_at"]
+                )
+                result = ResultRecord(
+                    id=row_dict["result_id"],
+                    item_id=row_dict["item_id"],
+                    prompt_type=row_dict["prompt_type"],
+                    prompt_text=row_dict["prompt_text"],
+                    response=row_dict["response"],
+                    model=row_dict["model"],
+                    synced_to_eagle=bool(row_dict["synced_to_eagle"]),
+                    created_at=row_dict["result_created_at"]
+                )
+                results.append((item, result))
+            return results
+
     def mark_result_synced(self, result_id: int):
         """Mark a result as synced to Eagle."""
         with self._get_connection() as conn:

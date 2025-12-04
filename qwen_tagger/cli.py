@@ -390,5 +390,130 @@ def export_results(
     console.print(f"[green]Exported to {output}[/green]")
 
 
+@app.command()
+def identify(
+    folder_id: Optional[str] = typer.Option(None, "--folder-id", "-f", help="Identify artists in specific folder only"),
+    limit: int = typer.Option(0, "--limit", "-l", help="Max items to search (0 = no limit)"),
+    db_path: Optional[Path] = typer.Option(None, "--db", help="Database path")
+):
+    """Identify unknown artists/titles via Google reverse image search.
+
+    Searches for items that don't have an artist: tag and tries to find
+    the artist and title using Google reverse image search.
+    """
+    from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
+    from .google_search import get_google_search_client
+
+    config = get_default_config()
+    if db_path:
+        config.database_path = db_path
+
+    db = get_database(config.database_path)
+
+    async def _identify():
+        # Get Eagle library path for image files
+        eagle = get_eagle_client()
+        if not await eagle.check_connection():
+            console.print("[red]Eagle is not running. Please start Eagle and try again.[/red]")
+            raise typer.Exit(1)
+
+        library_path = await eagle.get_library_path()
+        search_client = get_google_search_client(delay=2.5)
+
+        stats = {"identified": 0, "not_found": 0, "failed": 0, "skipped": 0}
+
+        # Get results WITHOUT artist: tag (regardless of sync status)
+        results_without_artist = db.get_results_without_artist(folder_id)
+
+        items_to_identify = []
+        for item, result in results_without_artist:
+            tags = [t.strip() for t in result.response.split(",")]
+            items_to_identify.append((item, result, tags))
+
+        if not items_to_identify:
+            console.print("[yellow]No items without artist tags found to identify[/yellow]")
+            return
+
+        # Apply limit
+        if limit > 0:
+            items_to_identify = items_to_identify[:limit]
+
+        console.print(f"[bold]Identifying {len(items_to_identify)} items via Google reverse image search...[/bold]")
+        console.print("[dim]This may take a while due to rate limiting (2.5s between requests)[/dim]")
+
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+            console=console
+        ) as progress:
+            task = progress.add_task("Identifying...", total=len(items_to_identify))
+
+            for item, result, current_tags in items_to_identify:
+                progress.update(task, description=f"[cyan]{item.file_name[:40]}...[/cyan]" if len(item.file_name) > 40 else f"[cyan]{item.file_name}[/cyan]")
+
+                try:
+                    # Get image path
+                    image_path = library_path / "images" / f"{item.eagle_item_id}.info" / f"{item.file_name}"
+
+                    if not image_path.exists():
+                        # Try with extension from file_path
+                        ext = Path(item.file_path).suffix
+                        image_path = library_path / "images" / f"{item.eagle_item_id}.info" / f"{item.file_name}{ext}"
+
+                    if not image_path.exists():
+                        stats["skipped"] += 1
+                        progress.advance(task)
+                        continue
+
+                    # Search Google
+                    search_result = search_client.search(image_path)
+
+                    if search_result and (search_result.artist or search_result.title):
+                        # Add new tags
+                        if search_result.artist:
+                            current_tags.insert(0, f"artist:{search_result.artist.lower()}")
+                        if search_result.title:
+                            # Insert after artist if present, otherwise at start
+                            insert_pos = 1 if search_result.artist else 0
+                            current_tags.insert(insert_pos, f"title:{search_result.title.lower()}")
+
+                        # Update result in database
+                        db.update_result_response(result.id, ", ".join(current_tags))
+                        db.mark_result_unsynced(result.id)
+                        stats["identified"] += 1
+
+                        console.print(f"  [green]Found:[/green] {search_result.artist or '?'} - {search_result.title or '?'}")
+                    else:
+                        stats["not_found"] += 1
+
+                except Exception as e:
+                    console.print(f"[red]Error identifying {item.file_name}: {e}[/red]")
+                    stats["failed"] += 1
+
+                progress.advance(task)
+
+        # Print summary
+        console.print()
+        table = Table(title="Identification Complete")
+        table.add_column("Metric", style="cyan")
+        table.add_column("Count", style="green")
+
+        table.add_row("Identified", str(stats["identified"]))
+        table.add_row("Not found", str(stats["not_found"]))
+        table.add_row("Skipped (no file)", str(stats["skipped"]))
+        table.add_row("Failed", str(stats["failed"]))
+
+        console.print(table)
+
+        if stats["identified"] > 0:
+            console.print()
+            console.print("[dim]Run 'qwen-tagger enrich' to add Wikidata info for found artists[/dim]")
+            console.print("[dim]Run 'qwen-tagger sync' to push tags to Eagle[/dim]")
+
+    run_async(_identify())
+
+
 if __name__ == "__main__":
     app()

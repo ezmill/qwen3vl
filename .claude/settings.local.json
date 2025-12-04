@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python:*)",
+      "Bash(del \"c:\\Users\\Ezra\\Desktop\\EM\\2025\\qwen3vl\\test_path.py\")",
+      "Bash(qwen-tagger reset:*)",
+      "Bash(c:)",
+      "Bash(cmd /c \"cd /d c:\\Users\\Ezra\\Desktop\\EM\\2025\\qwen3vl && python -m qwen_tagger.cli identify --folder-id MIP5F8JO881VF --limit 3\")",
+      "Bash(pip install:*)",
+      "Bash(timeout /t 30 /nobreak)",
+      "Bash(curl:*)",
+      "Bash(ollama list:*)",
+      "Bash(ollama ps:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

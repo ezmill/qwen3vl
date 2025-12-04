@@ -55,13 +55,15 @@ class EagleClient:
             return self._library_path
 
         async with httpx.AsyncClient() as client:
-            # Use library/history endpoint - first entry is current library
-            response = await client.get(f"{self.base_url}/library/history")
+            # Use library/info endpoint - has the actual current library path
+            response = await client.get(f"{self.base_url}/library/info")
             response.raise_for_status()
             data = response.json()
             if data.get("status") == "success" and data.get("data"):
-                self._library_path = Path(data["data"][0])
-                return self._library_path
+                library_data = data["data"].get("library", {})
+                if library_data.get("path"):
+                    self._library_path = Path(library_data["path"])
+                    return self._library_path
             raise RuntimeError("Could not get Eagle library path")
 
     async def get_folders(self) -> list[EagleFolder]:
