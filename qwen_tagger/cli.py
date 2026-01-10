@@ -1,12 +1,14 @@
 """CLI interface for qwen-tagger."""
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Optional
 
 import typer
 from rich.console import Console
 from rich.table import Table
+from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
 
 from .config import Config, ProcessingOptions, get_default_config
 from .database import get_database
@@ -19,6 +21,14 @@ app = typer.Typer(
     help="Batch image captioning/tagging with Qwen3-VL via Ollama, integrated with Eagle",
     no_args_is_help=True
 )
+
+# Genealogy subcommand group
+genealogy_app = typer.Typer(
+    name="genealogy",
+    help="Build and explore image genealogy relationships",
+    no_args_is_help=True
+)
+app.add_typer(genealogy_app, name="genealogy")
 
 console = Console()
 
@@ -513,6 +523,313 @@ def identify(
             console.print("[dim]Run 'qwen-tagger sync' to push tags to Eagle[/dim]")
 
     run_async(_identify())
+
+
+# =============================================================================
+# Genealogy commands
+# =============================================================================
+
+@genealogy_app.command("build")
+def genealogy_build(
+    folder_id: str = typer.Option(..., "--folder-id", "-f", help="Eagle folder ID to process"),
+    input_dir: Optional[Path] = typer.Option(None, "--input-dir", "-i", help="Additional input directory to search for sources"),
+    is_blog: bool = typer.Option(False, "--blog/--no-blog", help="Mark items as blog posts"),
+    db_path: Optional[Path] = typer.Option(None, "--db", help="Genealogy database path"),
+):
+    """Build genealogy relationships for images in an Eagle folder.
+
+    Extracts ComfyUI metadata from images and creates parent-child relationships
+    based on source images used in generation.
+    """
+    from .genealogy import GenealogyBuilder
+    from .genealogy_db import get_genealogy_database
+
+    # Default input directory for ComfyUI
+    default_input_dir = Path(r"C:\Users\Ezra\Desktop\EM\2024\ComfyUI\input")
+    input_directories = [default_input_dir]
+    if input_dir:
+        input_directories.append(input_dir)
+
+    async def _build():
+        eagle = get_eagle_client()
+
+        if not await eagle.check_connection():
+            console.print("[red]Eagle is not running. Please start Eagle and try again.[/red]")
+            raise typer.Exit(1)
+
+        db = get_genealogy_database(db_path)
+
+        builder = GenealogyBuilder(
+            db=db,
+            eagle_client=eagle,
+            input_directories=input_directories,
+        )
+
+        console.print(f"[bold]Building genealogy for folder...[/bold]")
+
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+            console=console
+        ) as progress:
+            task = None
+
+            def progress_callback(current, total, name):
+                nonlocal task
+                if task is None:
+                    task = progress.add_task("Processing...", total=total)
+                progress.update(task, completed=current, description=f"[cyan]{name[:40]}[/cyan]")
+
+            stats = await builder.process_folder(
+                folder_id=folder_id,
+                is_blog_folder=is_blog,
+                progress_callback=progress_callback,
+            )
+
+        # Print summary
+        console.print()
+        table = Table(title="Genealogy Build Complete")
+        table.add_column("Metric", style="cyan")
+        table.add_column("Count", style="green")
+
+        table.add_row("Images processed", str(stats.images_processed))
+        table.add_row("Relationships created", str(stats.relationships_created))
+        table.add_row("Sources resolved", str(stats.sources_resolved))
+        table.add_row("Sources unresolved", str(stats.sources_unresolved))
+
+        console.print(table)
+
+        if stats.unresolved_filenames:
+            console.print()
+            console.print(f"[yellow]Unresolved sources ({len(stats.unresolved_filenames)}):[/yellow]")
+            for filename in stats.unresolved_filenames[:10]:
+                console.print(f"  [dim]- {filename}[/dim]")
+            if len(stats.unresolved_filenames) > 10:
+                console.print(f"  [dim]... and {len(stats.unresolved_filenames) - 10} more[/dim]")
+
+    run_async(_build())
+
+
+@genealogy_app.command("status")
+def genealogy_status(
+    db_path: Optional[Path] = typer.Option(None, "--db", help="Genealogy database path"),
+):
+    """Show genealogy statistics."""
+    from .genealogy_db import get_genealogy_database
+
+    db = get_genealogy_database(db_path)
+    stats = db.get_stats()
+
+    table = Table(title="Genealogy Status")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Count", style="green")
+
+    table.add_row("Total images", str(stats["total_images"]))
+    table.add_row("Blog posts", str(stats["blog_posts"]))
+    table.add_row("AI generated", str(stats["ai_generated"]))
+    table.add_row("Total relationships", str(stats["total_relationships"]))
+    table.add_row("Sibling groups", str(stats["sibling_groups"]))
+
+    console.print(table)
+
+    if stats["top_sources"]:
+        console.print()
+        source_table = Table(title="Top Source Images (Most Children)")
+        source_table.add_column("Filename", style="cyan")
+        source_table.add_column("Children", style="green")
+
+        for source in stats["top_sources"][:5]:
+            source_table.add_row(source["filename"][:50], str(source["children"]))
+
+        console.print(source_table)
+
+
+@genealogy_app.command("show")
+def genealogy_show(
+    filename: str = typer.Argument(..., help="Image filename to show genealogy for"),
+    db_path: Optional[Path] = typer.Option(None, "--db", help="Genealogy database path"),
+):
+    """Show genealogy for a specific image."""
+    from .genealogy_db import get_genealogy_database
+
+    db = get_genealogy_database(db_path)
+    image = db.get_image_by_filename(filename)
+
+    if not image:
+        console.print(f"[red]Image not found: {filename}[/red]")
+        raise typer.Exit(1)
+
+    console.print(f"\n[bold]{image.filename}[/bold]")
+    console.print(f"  ID: {image.id}")
+    console.print(f"  Eagle ID: {image.eagle_item_id or 'N/A'}")
+    console.print(f"  Blog post: {'Yes' if image.is_blog_post else 'No'}")
+    console.print(f"  AI generated: {'Yes' if image.is_ai_generated else 'No'}")
+
+    # Get parents
+    parents = db.get_parents(image.id)
+    if parents:
+        console.print(f"\n[cyan]Created from ({len(parents)} sources):[/cyan]")
+        for parent in parents:
+            console.print(f"  - {parent.filename}")
+
+    # Get children
+    children = db.get_children(image.id)
+    if children:
+        console.print(f"\n[cyan]Used to create ({len(children)} derivatives):[/cyan]")
+        for child in children[:10]:
+            console.print(f"  - {child.filename}")
+        if len(children) > 10:
+            console.print(f"  ... and {len(children) - 10} more")
+
+    # Get siblings
+    siblings = db.get_siblings(image.id)
+    if siblings:
+        console.print(f"\n[cyan]Siblings ({len(siblings)}):[/cyan]")
+        for sibling in siblings[:5]:
+            console.print(f"  - {sibling.filename}")
+        if len(siblings) > 5:
+            console.print(f"  ... and {len(siblings) - 5} more")
+
+    # Summary
+    counts = db.get_relationship_count(image.id)
+    console.print(f"\n[dim]Total: {counts['parents']} parents, {counts['children']} children[/dim]")
+
+
+@genealogy_app.command("export")
+def genealogy_export(
+    output: Path = typer.Argument(..., help="Output directory for JSON files"),
+    db_path: Optional[Path] = typer.Option(None, "--db", help="Genealogy database path"),
+    blog_only: bool = typer.Option(True, "--blog-only/--all", help="Export only blog posts and their ancestors"),
+):
+    """Export genealogy to JSON for blog integration."""
+    from .genealogy_db import get_genealogy_database
+
+    db = get_genealogy_database(db_path)
+
+    # Create output directory
+    output.mkdir(parents=True, exist_ok=True)
+
+    console.print(f"[bold]Exporting genealogy to {output}...[/bold]")
+
+    # Get images to export
+    if blog_only:
+        blog_posts = db.get_all_blog_posts()
+        images_to_export = set()
+        relationships_to_export = []
+
+        # Include blog posts and all their ancestors
+        for post in blog_posts:
+            images_to_export.add(post.id)
+            ancestors = db.get_all_ancestors(post.id)
+            for ancestor in ancestors:
+                images_to_export.add(ancestor.id)
+
+        # Get all relevant images
+        all_images = []
+        for image_id in images_to_export:
+            image = db.get_image_by_id(image_id)
+            if image:
+                all_images.append(image)
+
+        # Get relationships between these images
+        with db._get_connection() as conn:
+            placeholders = ",".join("?" * len(images_to_export))
+            rows = conn.execute(f"""
+                SELECT * FROM relationships
+                WHERE parent_id IN ({placeholders})
+                   OR child_id IN ({placeholders})
+            """, list(images_to_export) + list(images_to_export)).fetchall()
+
+            for row in rows:
+                if row["parent_id"] in images_to_export and row["child_id"] in images_to_export:
+                    relationships_to_export.append(dict(row))
+    else:
+        # Export everything
+        with db._get_connection() as conn:
+            all_images = [
+                db.get_image_by_id(row["id"])
+                for row in conn.execute("SELECT id FROM images").fetchall()
+            ]
+            relationships_to_export = [
+                dict(row)
+                for row in conn.execute("SELECT * FROM relationships").fetchall()
+            ]
+
+    # Export images.json
+    images_data = [
+        {
+            "id": img.id,
+            "filename": img.filename,
+            "eagle_item_id": img.eagle_item_id,
+            "is_blog_post": img.is_blog_post,
+            "is_ai_generated": img.is_ai_generated,
+        }
+        for img in all_images if img
+    ]
+
+    with open(output / "images.json", "w", encoding="utf-8") as f:
+        json.dump(images_data, f, indent=2)
+
+    # Export relationships.json
+    relationships_data = [
+        {
+            "parent_id": r["parent_id"],
+            "child_id": r["child_id"],
+            "workflow_hash": r.get("workflow_hash"),
+        }
+        for r in relationships_to_export
+    ]
+
+    with open(output / "relationships.json", "w", encoding="utf-8") as f:
+        json.dump(relationships_data, f, indent=2)
+
+    # Export a combined format for easier consumption
+    # Build adjacency lists
+    parents_map = {}  # child_id -> [parent_ids]
+    children_map = {}  # parent_id -> [child_ids]
+
+    for r in relationships_to_export:
+        parent_id = r["parent_id"]
+        child_id = r["child_id"]
+
+        if child_id not in parents_map:
+            parents_map[child_id] = []
+        parents_map[child_id].append(parent_id)
+
+        if parent_id not in children_map:
+            children_map[parent_id] = []
+        children_map[parent_id].append(child_id)
+
+    # Create combined genealogy data
+    genealogy_data = {}
+    for img in all_images:
+        if img:
+            genealogy_data[img.id] = {
+                "filename": img.filename,
+                "eagle_item_id": img.eagle_item_id,
+                "is_blog_post": img.is_blog_post,
+                "is_ai_generated": img.is_ai_generated,
+                "parents": parents_map.get(img.id, []),
+                "children": children_map.get(img.id, []),
+            }
+
+    with open(output / "genealogy.json", "w", encoding="utf-8") as f:
+        json.dump(genealogy_data, f, indent=2)
+
+    # Print summary
+    console.print()
+    table = Table(title="Export Complete")
+    table.add_column("File", style="cyan")
+    table.add_column("Count", style="green")
+
+    table.add_row("images.json", f"{len(images_data)} images")
+    table.add_row("relationships.json", f"{len(relationships_data)} relationships")
+    table.add_row("genealogy.json", "combined data")
+
+    console.print(table)
+    console.print(f"\n[dim]Files written to {output}[/dim]")
 
 
 if __name__ == "__main__":
