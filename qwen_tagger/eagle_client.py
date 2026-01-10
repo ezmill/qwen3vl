@@ -84,28 +84,30 @@ class EagleClient:
             folder_id: The Eagle folder ID
             limit: Max items to return (0 = unlimited)
         """
+        all_items = []
+
         async with httpx.AsyncClient() as client:
-            url = f"{self.base_url}/item/list?folders={folder_id}"
+            # Eagle API defaults to 200, use high limit to get all items
+            url = f"{self.base_url}/item/list?folders={folder_id}&limit=10000"
             response = await client.get(url)
             response.raise_for_status()
             data = response.json()
 
             if data.get("status") == "success" and isinstance(data.get("data"), list):
-                items = [EagleItem.model_validate(item) for item in data["data"]]
+                all_items = [EagleItem.model_validate(item) for item in data["data"]]
 
-                # Sort by custom order within folder (if available)
-                def get_sort_order(item):
-                    extra = getattr(item, 'model_extra', None) or {}
-                    order_dict = extra.get("order", {}) or {}
-                    return float(order_dict.get(folder_id, 0))
+            # Sort by custom order within folder (if available)
+            def get_sort_order(item):
+                extra = getattr(item, 'model_extra', None) or {}
+                order_dict = extra.get("order", {}) or {}
+                return float(order_dict.get(folder_id, 0))
 
-                items.sort(key=get_sort_order)
+            all_items.sort(key=get_sort_order)
 
-                if limit > 0:
-                    items = items[:limit]
+            if limit > 0:
+                all_items = all_items[:limit]
 
-                return items
-            return []
+            return all_items
 
     async def update_item_tags(self, item_id: str, tags: list[str]) -> bool:
         """Update tags for an item.
