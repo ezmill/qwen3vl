@@ -202,6 +202,12 @@ def status(
 
     console.print(table)
 
+    # Show failure count for morning review
+    failure_count = db.count_failures()
+    if failure_count > 0:
+        console.print()
+        console.print(f"[yellow]Failures: {failure_count}[/yellow] — Run [bold]qwen-tagger failures[/bold] to review")
+
     # Show resumable batch if any
     incomplete = db.get_incomplete_batch(folder_id)
     if incomplete:

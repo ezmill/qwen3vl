@@ -507,6 +507,18 @@ class Database:
             else:
                 conn.execute("DELETE FROM failures")
 
+    def count_failures(self, operation: Optional[str] = None) -> int:
+        """Count failure records, optionally filtered by operation."""
+        with self._get_connection() as conn:
+            if operation:
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM failures WHERE operation = ?",
+                    (operation,)
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) FROM failures").fetchone()
+            return row[0] if row else 0
+
     # Batch run operations
 
     def start_batch_run(
