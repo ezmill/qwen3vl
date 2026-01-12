@@ -133,7 +133,6 @@ class Processor:
                 except Exception as e:
                     stats["failed"] += 1
                     logger.error(f"Failed to process {item.name}: {e}", exc_info=True)
-                    console.print(f"[red]Error processing {item.name}: {e}[/red]")
 
                     # Update database with failure
                     self.db.update_item_status(
@@ -308,7 +307,7 @@ class Processor:
                         stats["failed"] += 1
 
                 except Exception as e:
-                    console.print(f"[red]Error syncing {item_record.file_name}: {e}[/red]")
+                    logger.error(f"Failed to sync {item_record.file_name}: {e}", exc_info=True)
                     stats["failed"] += 1
 
                 progress.advance(task)
