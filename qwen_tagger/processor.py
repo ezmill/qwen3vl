@@ -41,13 +41,15 @@ class Processor:
     async def process_folder(
         self,
         options: ProcessingOptions,
-        progress_callback: Optional[Callable[[str, int, int], None]] = None
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
+        resume_batch_id: Optional[int] = None
     ) -> dict:
         """Process all images in a folder.
 
         Args:
             options: Processing options (folder_id, profile, etc.)
             progress_callback: Optional callback for progress updates (message, current, total)
+            resume_batch_id: If resuming, the existing batch ID to continue
 
         Returns:
             Dictionary with processing stats
@@ -87,14 +89,18 @@ class Processor:
 
         console.print(f"[dim]Found {len(items)} items[/dim]")
 
-        # Start batch run tracking
-        batch_id = self.db.start_batch_run(
-            options.folder_id,
-            folder.name,
-            options.profile,
-            len(items)
-        )
-        logger.info(f"Started batch run {batch_id}")
+        # Start or resume batch run tracking
+        if resume_batch_id:
+            batch_id = resume_batch_id
+            logger.info(f"Resuming batch run {batch_id}")
+        else:
+            batch_id = self.db.start_batch_run(
+                options.folder_id,
+                folder.name,
+                options.profile,
+                len(items)
+            )
+            logger.info(f"Started batch run {batch_id}")
 
         # Load prompts
         tags_prompt = None
