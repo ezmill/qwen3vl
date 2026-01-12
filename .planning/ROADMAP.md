@@ -17,7 +17,7 @@ None
 - [x] **Phase 1: Logging Infrastructure** - Replace print statements with structured logging
 - [x] **Phase 2: Error Handling** - Skip-and-continue for unattended batch runs
 - [x] **Phase 3: Resume Capability** - Track progress to pick up where interrupted
-- [ ] **Phase 4: Query Optimization** - Fix N+1 patterns for improved throughput
+- [x] **Phase 4: Query Optimization** - Fix N+1 patterns for improved throughput
 - [ ] **Phase 5: Batch Polish** - Final integration for reliable overnight runs
 
 ## Phase Details
@@ -58,7 +58,7 @@ Plans:
 **Plans**: TBD
 
 Plans:
-- [ ] 04-01: Profile and optimize genealogy queries
+- [x] 04-01: Profile and optimize genealogy queries
 
 ### Phase 5: Batch Polish
 **Goal**: Final integration ensuring all components work together for reliable overnight 33K image processing
@@ -79,5 +79,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 1. Logging Infrastructure | 1/1 | Complete | 2026-01-12 |
 | 2. Error Handling | 2/2 | Complete | 2026-01-12 |
 | 3. Resume Capability | 2/2 | Complete | 2026-01-12 |
-| 4. Query Optimization | 0/1 | Not started | - |
+| 4. Query Optimization | 1/1 | Complete | 2026-01-12 |
 | 5. Batch Polish | 0/1 | Not started | - |
