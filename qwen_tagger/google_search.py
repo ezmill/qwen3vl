@@ -8,6 +8,10 @@ from dataclasses import dataclass
 
 import ollama
 
+from .logging_config import get_logger
+
+logger = get_logger(__name__)
+
 
 @dataclass
 class ImageSearchResult:
@@ -89,7 +93,7 @@ def _run_playwright_search(file_path: str) -> Optional[dict]:
         return results if results["match"] or results["similar"] else None
 
     except Exception as e:
-        print(f"Yandex search error: {e}")
+        logger.error(f"Yandex search error: {e}")
         return None
     finally:
         context.close()
@@ -156,7 +160,7 @@ class GoogleImageSearch:
             return self._parse_results(results)
         except Exception as e:
             # Log but don't raise - caller handles missing results
-            print(f"Search error: {e}")
+            logger.error(f"Search error: {e}")
             return None
 
     def _parse_results(self, results: dict) -> Optional[ImageSearchResult]:
@@ -244,7 +248,7 @@ Do not include website names, URLs, or domain names in your answer."""
                 )
 
         except Exception as e:
-            print(f"LLM extraction error: {e}")
+            logger.error(f"LLM extraction error: {e}")
 
         return None
 
