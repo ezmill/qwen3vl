@@ -48,7 +48,7 @@ Plans:
 **Plans**: TBD
 
 Plans:
-- [ ] 03-01: Add progress tracking to database schema
+- [x] 03-01: Add progress tracking to database schema
 - [ ] 03-02: Implement resume logic in CLI commands
 
 ### Phase 4: Query Optimization
@@ -78,6 +78,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 |-------|----------------|--------|-----------|
 | 1. Logging Infrastructure | 1/1 | Complete | 2026-01-12 |
 | 2. Error Handling | 2/2 | Complete | 2026-01-12 |
-| 3. Resume Capability | 0/2 | Not started | - |
+| 3. Resume Capability | 1/2 | In progress | - |
 | 4. Query Optimization | 0/1 | Not started | - |
 | 5. Batch Polish | 0/1 | Not started | - |
