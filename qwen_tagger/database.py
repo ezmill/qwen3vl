@@ -34,6 +34,18 @@ class ResultRecord(BaseModel):
     created_at: Optional[datetime] = None
 
 
+class FailureRecord(BaseModel):
+    """Database record for a processing failure."""
+    id: Optional[int] = None
+    eagle_item_id: str
+    file_name: str
+    error_type: str  # Exception class name
+    error_message: str
+    traceback: Optional[str] = None
+    operation: str  # "process", "sync", "genealogy"
+    created_at: Optional[datetime] = None
+
+
 SCHEMA = """
 -- Track processed items with content signatures
 CREATE TABLE IF NOT EXISTS items (
@@ -72,12 +84,25 @@ CREATE TABLE IF NOT EXISTS folders (
     last_processed TIMESTAMP
 );
 
+-- Track processing failures for post-run analysis
+CREATE TABLE IF NOT EXISTS failures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    eagle_item_id TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    error_type TEXT NOT NULL,
+    error_message TEXT NOT NULL,
+    traceback TEXT,
+    operation TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_items_status ON items(status);
 CREATE INDEX IF NOT EXISTS idx_items_eagle_id ON items(eagle_item_id);
 CREATE INDEX IF NOT EXISTS idx_items_folder ON items(eagle_folder_id);
 CREATE INDEX IF NOT EXISTS idx_results_item ON results(item_id);
 CREATE INDEX IF NOT EXISTS idx_results_synced ON results(synced_to_eagle);
+CREATE INDEX IF NOT EXISTS idx_failures_operation ON failures(operation);
 """
 
 
@@ -401,6 +426,55 @@ class Database:
                 "failed": failed,
                 "unsynced_results": unsynced
             }
+
+    # Failure operations
+
+    def add_failure(self, failure: FailureRecord) -> int:
+        """Add a failure record. Returns the failure ID."""
+        with self._get_connection() as conn:
+            cursor = conn.execute("""
+                INSERT INTO failures (
+                    eagle_item_id, file_name, error_type, error_message, traceback, operation
+                ) VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                failure.eagle_item_id,
+                failure.file_name,
+                failure.error_type,
+                failure.error_message,
+                failure.traceback,
+                failure.operation
+            ))
+            return cursor.lastrowid
+
+    def get_failures(
+        self,
+        operation: Optional[str] = None,
+        limit: int = 50
+    ) -> list[FailureRecord]:
+        """Get failure records, optionally filtered by operation."""
+        with self._get_connection() as conn:
+            if operation:
+                rows = conn.execute("""
+                    SELECT * FROM failures
+                    WHERE operation = ?
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                """, (operation, limit)).fetchall()
+            else:
+                rows = conn.execute("""
+                    SELECT * FROM failures
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                """, (limit,)).fetchall()
+            return [FailureRecord(**dict(row)) for row in rows]
+
+    def clear_failures(self, operation: Optional[str] = None):
+        """Clear failure records, optionally filtered by operation."""
+        with self._get_connection() as conn:
+            if operation:
+                conn.execute("DELETE FROM failures WHERE operation = ?", (operation,))
+            else:
+                conn.execute("DELETE FROM failures")
 
     # Reset operations
 
