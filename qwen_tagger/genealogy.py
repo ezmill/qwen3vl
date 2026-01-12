@@ -46,18 +46,48 @@ IMAGE_LOADER_NODES = {
     # Note: "Load Image Batch" uses glob patterns, not specific files - skip for now
 }
 
+# Node types that produce final output (trace backwards from these)
+OUTPUT_NODE_TYPES = {
+    "SaveImage",
+    "PreviewImage",
+    "VHS_VideoCombine",
+    "SaveImageWebsocket",
+    "Image Batch Manager",
+}
 
-def extract_source_images_from_prompt(prompt_data: dict) -> list[str]:
+
+def extract_source_images_from_prompt(
+    prompt_data: dict,
+    workflow_data: Optional[dict] = None
+) -> list[str]:
     """
-    Extract source image filenames from ComfyUI prompt data.
+    Extract source image filenames that are ACTUALLY USED in the workflow.
 
-    Only extracts from known image-loading node types.
-    Returns deduplicated list of filenames.
+    Only includes images from loader nodes that:
+    1. Are connected to an output node (SaveImage, PreviewImage, etc.)
+    2. Are not bypassed/disabled
+    3. Are not behind a bypassed node (full graph trace)
+
+    Args:
+        prompt_data: The ComfyUI prompt data dict
+        workflow_data: Optional workflow data for bypass detection
+
+    Returns:
+        Deduplicated list of filenames for source images actually used.
     """
-    sources = set()
+    # Get bypassed nodes first (needed for graph trace)
+    bypassed_nodes = get_bypassed_nodes(workflow_data) if workflow_data else set()
 
+    # Get nodes connected to output (stops at bypassed nodes)
+    connected_nodes = get_connected_nodes(prompt_data, bypassed_nodes)
+
+    sources = []
     for node_id, node_data in prompt_data.items():
         if not isinstance(node_data, dict):
+            continue
+
+        # Skip if not connected to output
+        if node_id not in connected_nodes:
             continue
 
         class_type = node_data.get("class_type", "")
@@ -73,9 +103,10 @@ def extract_source_images_from_prompt(prompt_data: dict) -> list[str]:
             value = inputs[input_key]
             # Must be a string (filename), not a list (node connection)
             if isinstance(value, str) and _is_image_filename(value):
-                sources.add(value)
+                sources.append(value)
 
-    return list(sources)
+    # Dedupe while preserving order
+    return list(dict.fromkeys(sources))
 
 
 def extract_workflow_hash(prompt_data: dict) -> str:
@@ -117,16 +148,97 @@ def _is_image_filename(value: str) -> bool:
     return any(lower.endswith(ext) for ext in image_extensions)
 
 
-def extract_prompt_from_png(image_path: Path) -> Optional[dict]:
-    """Extract ComfyUI prompt data from a PNG file."""
+def get_bypassed_nodes(workflow_data: dict) -> set[int]:
+    """Get IDs of all bypassed/disabled nodes from workflow data.
+
+    In ComfyUI, nodes can be bypassed in two ways:
+    - "disabled": true (older format)
+    - "mode": 4 (newer format, 4 = bypassed)
+    """
+    bypassed = set()
+    if not workflow_data:
+        return bypassed
+
+    for node in workflow_data.get("nodes", []):
+        node_id = node.get("id")
+        if node_id is None:
+            continue
+        # Check both bypass indicators
+        if node.get("disabled") or node.get("mode") == 4:
+            bypassed.add(node_id)
+
+    return bypassed
+
+
+def get_connected_nodes(prompt_data: dict, bypassed_nodes: set[int]) -> set[str]:
+    """Trace backwards from output nodes to find all connected node IDs.
+
+    Stops at bypassed nodes - so if LoadImage → BypassedNode → Output,
+    the LoadImage won't be included because we don't trace through bypassed nodes.
+
+    Args:
+        prompt_data: The ComfyUI prompt data dict (node_id -> node_data)
+        bypassed_nodes: Set of node IDs that are bypassed/disabled
+
+    Returns:
+        Set of node IDs that are connected to an output
+    """
+    connected = set()
+
+    def trace_node(node_id: str):
+        if node_id in connected:
+            return
+
+        # Stop at bypassed nodes - don't trace through them
+        try:
+            if int(node_id) in bypassed_nodes:
+                return
+        except (ValueError, TypeError):
+            pass
+
+        connected.add(node_id)
+
+        node = prompt_data.get(node_id)
+        if not node or not isinstance(node, dict):
+            return
+
+        # Trace all input connections
+        for input_val in node.get("inputs", {}).values():
+            if isinstance(input_val, list) and len(input_val) == 2:
+                # This is a connection: [node_id, output_index]
+                trace_node(str(input_val[0]))
+
+    # Start from all output nodes
+    for node_id, node in prompt_data.items():
+        if isinstance(node, dict) and node.get("class_type") in OUTPUT_NODE_TYPES:
+            trace_node(node_id)
+
+    return connected
+
+
+def extract_prompt_from_png(image_path: Path) -> tuple[Optional[dict], Optional[dict]]:
+    """Extract ComfyUI prompt and workflow data from a PNG file.
+
+    Returns:
+        Tuple of (prompt_data, workflow_data). Either or both can be None.
+    """
     try:
         with Image.open(image_path) as img:
+            prompt_data = None
+            workflow_data = None
+
             prompt_json = img.info.get("prompt")
             if prompt_json:
-                return json.loads(prompt_json)
+                prompt_data = json.loads(prompt_json)
+
+            workflow_json = img.info.get("workflow")
+            if workflow_json:
+                workflow_data = json.loads(workflow_json)
+
+            return prompt_data, workflow_data
     except Exception:
         pass
-    return None
+    return None, None
 
 
 class GenealogyBuilder:
@@ -241,8 +353,8 @@ class GenealogyBuilder:
         if not image_path.exists():
             return None
 
-        # Extract prompt data
-        prompt_data = extract_prompt_from_png(image_path)
+        # Extract prompt and workflow data
+        prompt_data, workflow_data = extract_prompt_from_png(image_path)
 
         # Create/update the image node for this item
         filename = f"{item.name}.{item.ext}"
@@ -265,8 +377,8 @@ class GenealogyBuilder:
                 is_ai_generated=False,
             )
 
-        # Extract source images
-        source_filenames = extract_source_images_from_prompt(prompt_data)
+        # Extract source images (uses graph tracing to find only connected nodes)
+        source_filenames = extract_source_images_from_prompt(prompt_data, workflow_data)
 
         result = GenealogyResult(
             image_id=image_id,

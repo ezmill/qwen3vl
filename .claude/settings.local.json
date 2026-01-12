@@ -10,9 +10,36 @@
       "Bash(timeout /t 30 /nobreak)",
       "Bash(curl:*)",
       "Bash(ollama list:*)",
-      "Bash(ollama ps:*)"
+      "Bash(ollama ps:*)",
+      "Bash(cmd /c \"dir \\WUNDERKAMMER\\home\\Eagle /b\")",
+      "Bash(git fetch:*)",
+      "Bash(dir:*)",
+      "Bash(powershell:*)",
+      "Bash(taskkill:*)",
+      "Bash(npx astro dev --host)",
+      "Bash(more:*)",
+      "Bash(find \"C:\\\\Users\\\\Ezra\\\\Desktop\\\\EM\\\\2025\\\\qwen3vl\"\" -type f -name \"*.css \")",
+      "Bash(findstr:*)",
+      "Bash(python3:*)",
+      "Bash(uv run python:*)",
+      "Bash(qwen-tagger genealogy build:*)",
+      "Bash(set PYTHONIOENCODING=utf-8)",
+      "Bash(net use)",
+      "Bash(net use:*)",
+      "Bash(qwen-tagger genealogy export:*)",
+      "Bash(npx tsx:*)",
+      "Bash(cmd /c \"dir \\\\\\\\192.168.8.127\\\\home\\\\Eagle\")",
+      "Bash(ping:*)",
+      "Bash(cmd.exe /c dir \"\\\\WUNDERKAMMER\\\\home\\\\Eagle\")",
+      "Bash(cmd //c \"dir \\\\\\\\WUNDERKAMMER\\\\home\\\\Eagle\")",
+      "Bash(cmd /c \"python -c \"\"import os; print\\(os.path.exists\\(r''\\\\\\\\WUNDERKAMMER\\\\home\\\\Eagle''\\)\\)\"\"\")",
+      "Bash(ls:*)",
+      "Bash(qwen genealogy export:*)"
     ],
     "deny": [],
-    "ask": []
+    "ask": [],
+    "additionalDirectories": [
+      "C:\\Users\\Ezra\\Desktop\\EM\\2026\\"
+    ]
   }
 }
