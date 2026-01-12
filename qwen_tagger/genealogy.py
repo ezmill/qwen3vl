@@ -14,6 +14,10 @@ from PIL import Image
 from .genealogy_db import GenealogyDatabase, ImageNode, get_genealogy_database
 from .eagle_client import EagleClient, EagleItem
 from .comfy_metadata import extract_comfy_metadata
+from .logging_config import get_logger
+
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -34,6 +38,7 @@ class GenealogyStats:
     relationships_created: int = 0
     sources_resolved: int = 0
     sources_unresolved: int = 0
+    failed: int = 0
     unresolved_filenames: list[str] = field(default_factory=list)
 
 
@@ -236,8 +241,8 @@ def extract_prompt_from_png(image_path: Path) -> tuple[Optional[dict], Optional[
                 workflow_data = json.loads(workflow_json)
 
             return prompt_data, workflow_data
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"Failed to extract prompt from {image_path}: {e}")
     return None, None
 
 
@@ -427,6 +432,8 @@ class GenealogyBuilder:
         """
         stats = GenealogyStats()
 
+        logger.info(f"Starting genealogy for folder {folder_id}")
+
         # Get library path and items
         library_path = await self.eagle.get_library_path()
         items = await self.eagle.get_items(folder_id)
@@ -453,23 +460,29 @@ class GenealogyBuilder:
             if item.ext.lower() not in ["png", "jpg", "jpeg", "webp"]:
                 continue
 
-            result = await self.process_item(
-                item,
-                library_path,
-                is_blog_post=is_blog_folder,
-            )
+            try:
+                result = await self.process_item(
+                    item,
+                    library_path,
+                    is_blog_post=is_blog_folder,
+                )
 
-            if result:
-                stats.images_processed += 1
-                stats.sources_resolved += result.sources_resolved
-                stats.sources_unresolved += len(result.sources_unresolved)
-                stats.unresolved_filenames.extend(result.sources_unresolved)
+                if result:
+                    stats.images_processed += 1
+                    stats.sources_resolved += result.sources_resolved
+                    stats.sources_unresolved += len(result.sources_unresolved)
+                    stats.unresolved_filenames.extend(result.sources_unresolved)
 
-                # Count relationships (one per resolved source)
-                stats.relationships_created += result.sources_resolved
+                    # Count relationships (one per resolved source)
+                    stats.relationships_created += result.sources_resolved
+            except Exception as e:
+                stats.failed += 1
+                logger.error(f"Failed to process {item.name}: {e}", exc_info=True)
 
         # Deduplicate unresolved filenames
         stats.unresolved_filenames = list(set(stats.unresolved_filenames))
+
+        logger.info(f"Completed: {stats.images_processed} processed, {stats.failed} failed")
 
         return stats
 
