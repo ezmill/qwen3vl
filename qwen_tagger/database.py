@@ -46,6 +46,21 @@ class FailureRecord(BaseModel):
     created_at: Optional[datetime] = None
 
 
+class BatchRun(BaseModel):
+    """Database record for a batch processing run."""
+    id: Optional[int] = None
+    eagle_folder_id: str
+    folder_name: str
+    profile: str
+    total_items: int
+    processed_count: int = 0
+    skipped_count: int = 0
+    failed_count: int = 0
+    status: str = "running"  # running, completed, interrupted
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+
 SCHEMA = """
 -- Track processed items with content signatures
 CREATE TABLE IF NOT EXISTS items (
@@ -96,6 +111,21 @@ CREATE TABLE IF NOT EXISTS failures (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Track batch processing runs for resume capability
+CREATE TABLE IF NOT EXISTS batch_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    eagle_folder_id TEXT NOT NULL,
+    folder_name TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    total_items INTEGER NOT NULL,
+    processed_count INTEGER DEFAULT 0,
+    skipped_count INTEGER DEFAULT 0,
+    failed_count INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'running',
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP
+);
+
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_items_status ON items(status);
 CREATE INDEX IF NOT EXISTS idx_items_eagle_id ON items(eagle_item_id);
@@ -103,6 +133,7 @@ CREATE INDEX IF NOT EXISTS idx_items_folder ON items(eagle_folder_id);
 CREATE INDEX IF NOT EXISTS idx_results_item ON results(item_id);
 CREATE INDEX IF NOT EXISTS idx_results_synced ON results(synced_to_eagle);
 CREATE INDEX IF NOT EXISTS idx_failures_operation ON failures(operation);
+CREATE INDEX IF NOT EXISTS idx_batch_runs_status ON batch_runs(status);
 """
 
 
