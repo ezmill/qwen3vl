@@ -15,7 +15,7 @@ from .database import get_database
 from .eagle_client import get_eagle_client
 from .ollama_client import get_ollama_client
 from .processor import create_processor
-from .logging_config import setup_logging
+from .logging_config import setup_logging, get_logger
 
 app = typer.Typer(
     name="qwen-tagger",
@@ -881,12 +881,10 @@ def genealogy_export(
             for ancestor in ancestors:
                 images_to_export.add(ancestor.id)
 
-        # Get all relevant images
-        all_images = []
-        for image_id in images_to_export:
-            image = db.get_image_by_id(image_id)
-            if image:
-                all_images.append(image)
+        # Get all relevant images in batch
+        logger = get_logger(__name__)
+        logger.info(f"Fetching {len(images_to_export)} images in batch")
+        all_images = db.get_images_by_ids(list(images_to_export))
 
         # Get relationships between these images
         with db._get_connection() as conn:
@@ -901,16 +899,16 @@ def genealogy_export(
                 if row["parent_id"] in images_to_export and row["child_id"] in images_to_export:
                     relationships_to_export.append(dict(row))
     else:
-        # Export everything
+        # Export everything in batch
+        logger = get_logger(__name__)
         with db._get_connection() as conn:
-            all_images = [
-                db.get_image_by_id(row["id"])
-                for row in conn.execute("SELECT id FROM images").fetchall()
-            ]
+            all_ids = [row["id"] for row in conn.execute("SELECT id FROM images").fetchall()]
             relationships_to_export = [
                 dict(row)
                 for row in conn.execute("SELECT * FROM relationships").fetchall()
             ]
+        logger.info(f"Fetching {len(all_ids)} images in batch")
+        all_images = db.get_images_by_ids(all_ids)
 
     # Export images.json
     images_data = [
