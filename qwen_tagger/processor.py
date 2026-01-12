@@ -43,7 +43,8 @@ class Processor:
         self,
         options: ProcessingOptions,
         progress_callback: Optional[Callable[[str, int, int], None]] = None,
-        resume_batch_id: Optional[int] = None
+        resume_batch_id: Optional[int] = None,
+        dry_run: bool = False
     ) -> dict:
         """Process all images in a folder.
 
@@ -51,6 +52,7 @@ class Processor:
             options: Processing options (folder_id, profile, etc.)
             progress_callback: Optional callback for progress updates (message, current, total)
             resume_batch_id: If resuming, the existing batch ID to continue
+            dry_run: If True, show what would be processed without actually processing
 
         Returns:
             Dictionary with processing stats
@@ -60,7 +62,9 @@ class Processor:
             "processed": 0,
             "skipped": 0,
             "failed": 0,
-            "new_tags": 0
+            "new_tags": 0,
+            "would_process": 0,
+            "would_skip": 0
         }
 
         logger.info(f"Starting processing for folder {options.folder_id}")
@@ -89,6 +93,34 @@ class Processor:
             return stats
 
         console.print(f"[dim]Found {len(items)} items[/dim]")
+
+        # Handle dry run - count what would be processed without processing
+        if dry_run:
+            logger.info(f"Dry run: checking {len(items)} items in '{folder.name}'")
+            for item in items:
+                # Build item data for signature
+                item_data = {
+                    "name": item.name,
+                    "size": item.size,
+                    "ext": item.ext,
+                    "tags": item.tags,
+                    "annotation": item.annotation,
+                    "mtime": item.mtime
+                }
+                signature = create_content_signature(item_data)
+
+                # Check if already processed and unchanged
+                if options.skip_existing:
+                    existing = self.db.get_item_by_eagle_id(item.id)
+                    if existing and existing.content_signature == signature and existing.status == "completed":
+                        stats["would_skip"] += 1
+                    else:
+                        stats["would_process"] += 1
+                else:
+                    stats["would_process"] += 1
+
+            logger.info(f"Dry run complete: would process {stats['would_process']}, would skip {stats['would_skip']}")
+            return stats
 
         # Log batch start for overnight monitoring
         logger.info(f"Batch start: {len(items)} items in '{folder.name}' with profile '{options.profile}'")

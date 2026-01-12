@@ -65,6 +65,7 @@ def process(
     limit: int = typer.Option(0, "--limit", "-l", help="Limit number of items (0 = no limit)"),
     skip_existing: bool = typer.Option(True, "--skip-existing/--reprocess", help="Skip already processed items"),
     resume: bool = typer.Option(False, "--resume", "-r", help="Resume last interrupted batch"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be processed without processing"),
     db_path: Optional[Path] = typer.Option(None, "--db", help="Database path")
 ):
     """Process images in an Eagle folder with AI tagging."""
@@ -124,22 +125,36 @@ def process(
             console.print("[dim]This may take a few minutes on first run.[/dim]")
             # Note: Could add progress here for model pull
 
-        stats = await processor.process_folder(options, resume_batch_id=resume_batch_id)
+        stats = await processor.process_folder(
+            options,
+            resume_batch_id=resume_batch_id,
+            dry_run=dry_run
+        )
 
         # Print summary
         console.print()
-        table = Table(title="Processing Complete")
+        if dry_run:
+            table = Table(title="Dry Run Summary")
+        else:
+            table = Table(title="Processing Complete")
         table.add_column("Metric", style="cyan")
         table.add_column("Count", style="green")
 
         table.add_row("Total items", str(stats["total"]))
-        table.add_row("Processed", str(stats["processed"]))
-        table.add_row("Skipped (unchanged)", str(stats["skipped"]))
-        table.add_row("Failed", str(stats["failed"]))
+        if dry_run:
+            table.add_row("Would process", str(stats["would_process"]))
+            table.add_row("Would skip", str(stats["would_skip"]))
+        else:
+            table.add_row("Processed", str(stats["processed"]))
+            table.add_row("Skipped (unchanged)", str(stats["skipped"]))
+            table.add_row("Failed", str(stats["failed"]))
 
         console.print(table)
 
-        if stats["processed"] > 0:
+        if dry_run:
+            console.print()
+            console.print("[dim]Remove --dry-run to actually process[/dim]")
+        elif stats["processed"] > 0:
             console.print()
             console.print("[dim]Run 'qwen-tagger sync' to push tags to Eagle[/dim]")
 
