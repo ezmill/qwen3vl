@@ -270,25 +270,22 @@ class GenealogyDatabase:
             return [ImageNode(**dict(row)) for row in rows]
 
     def get_all_ancestors(self, image_id: int, max_depth: int = 100) -> list[ImageNode]:
-        """Get all ancestors (full traversal up the tree)."""
-        ancestors = []
-        visited = {image_id}
-        to_visit = [image_id]
-        depth = 0
-
-        while to_visit and depth < max_depth:
-            current_id = to_visit.pop(0)
-            parents = self.get_parents(current_id)
-
-            for parent in parents:
-                if parent.id not in visited:
-                    visited.add(parent.id)
-                    ancestors.append(parent)
-                    to_visit.append(parent.id)
-
-            depth += 1
-
-        return ancestors
+        """Get all ancestors (full traversal up the tree) using recursive CTE."""
+        with self._get_connection() as conn:
+            rows = conn.execute("""
+                WITH RECURSIVE ancestor_tree AS (
+                    -- Base case: direct parents of the starting image
+                    SELECT parent_id as id FROM relationships WHERE child_id = ?
+                    UNION
+                    -- Recursive case: parents of parents
+                    SELECT r.parent_id FROM relationships r
+                    JOIN ancestor_tree a ON r.child_id = a.id
+                )
+                SELECT DISTINCT i.* FROM images i
+                JOIN ancestor_tree a ON i.id = a.id
+                LIMIT ?
+            """, (image_id, max_depth)).fetchall()
+            return [ImageNode(**dict(row)) for row in rows]
 
     def get_all_descendants(self, image_id: int, max_depth: int = 100) -> list[ImageNode]:
         """Get all descendants (full traversal down the tree)."""
