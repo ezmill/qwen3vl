@@ -58,27 +58,57 @@ def run_async(coro):
 
 @app.command()
 def process(
-    folder_id: str = typer.Option(..., "--folder-id", "-f", help="Eagle folder ID to process"),
+    folder_id: Optional[str] = typer.Option(None, "--folder-id", "-f", help="Eagle folder ID to process"),
     profile: str = typer.Option("reference", "--profile", "-p", help="Tagging profile: 'reference' or 'work'"),
     tags: bool = typer.Option(True, "--tags/--no-tags", help="Generate tags"),
     caption: bool = typer.Option(False, "--caption/--no-caption", help="Generate captions"),
     limit: int = typer.Option(0, "--limit", "-l", help="Limit number of items (0 = no limit)"),
     skip_existing: bool = typer.Option(True, "--skip-existing/--reprocess", help="Skip already processed items"),
+    resume: bool = typer.Option(False, "--resume", "-r", help="Resume last interrupted batch"),
     db_path: Optional[Path] = typer.Option(None, "--db", help="Database path")
 ):
     """Process images in an Eagle folder with AI tagging."""
-
-    if profile not in ("reference", "work"):
-        console.print(f"[red]Invalid profile: {profile}. Use 'reference' or 'work'[/red]")
-        raise typer.Exit(1)
 
     config = get_default_config()
     if db_path:
         config.database_path = db_path
 
+    # Handle resume logic
+    resume_batch_id: Optional[int] = None
+    effective_folder_id = folder_id
+    effective_profile = profile
+
+    if resume:
+        db = get_database(config.database_path)
+        incomplete = db.get_incomplete_batch(folder_id)
+
+        if not incomplete:
+            if folder_id:
+                console.print(f"[red]No incomplete batch found for folder {folder_id}[/red]")
+            else:
+                console.print("[red]No incomplete batch found[/red]")
+            raise typer.Exit(1)
+
+        # Use batch's folder and profile
+        resume_batch_id = incomplete.id
+        effective_folder_id = incomplete.eagle_folder_id
+        effective_profile = incomplete.profile
+
+        progress_pct = (incomplete.processed_count + incomplete.skipped_count) / incomplete.total_items * 100
+        console.print(f"[bold]Resuming batch from {incomplete.folder_name}[/bold]")
+        console.print(f"[dim]Progress: {incomplete.processed_count + incomplete.skipped_count}/{incomplete.total_items} ({progress_pct:.0f}%)[/dim]")
+
+    elif not folder_id:
+        console.print("[red]--folder-id is required (or use --resume to continue an interrupted batch)[/red]")
+        raise typer.Exit(1)
+
+    if effective_profile not in ("reference", "work"):
+        console.print(f"[red]Invalid profile: {effective_profile}. Use 'reference' or 'work'[/red]")
+        raise typer.Exit(1)
+
     options = ProcessingOptions(
-        folder_id=folder_id,
-        profile=profile,
+        folder_id=effective_folder_id,
+        profile=effective_profile,
         generate_tags=tags,
         generate_caption=caption,
         limit=limit,
@@ -94,7 +124,7 @@ def process(
             console.print("[dim]This may take a few minutes on first run.[/dim]")
             # Note: Could add progress here for model pull
 
-        stats = await processor.process_folder(options)
+        stats = await processor.process_folder(options, resume_batch_id=resume_batch_id)
 
         # Print summary
         console.print()
