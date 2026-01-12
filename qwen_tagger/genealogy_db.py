@@ -128,6 +128,18 @@ class GenealogyDatabase:
                 return ImageNode(**dict(row))
             return None
 
+    def get_images_by_ids(self, image_ids: list[int]) -> list[ImageNode]:
+        """Get multiple images by their database IDs in a single query."""
+        if not image_ids:
+            return []
+        with self._get_connection() as conn:
+            placeholders = ",".join("?" * len(image_ids))
+            rows = conn.execute(
+                f"SELECT * FROM images WHERE id IN ({placeholders})",
+                image_ids
+            ).fetchall()
+            return [ImageNode(**dict(row)) for row in rows]
+
     def get_image_by_filename(self, filename: str) -> Optional[ImageNode]:
         """Get an image by filename."""
         with self._get_connection() as conn:
