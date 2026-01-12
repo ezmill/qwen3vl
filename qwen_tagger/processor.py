@@ -1,6 +1,7 @@
 """Core processing logic for batch image tagging."""
 
 import asyncio
+import traceback
 from pathlib import Path
 from typing import Optional, Callable
 from datetime import datetime
@@ -10,7 +11,7 @@ from rich.console import Console
 
 from .eagle_client import EagleClient, EagleItem, EagleFolder
 from .ollama_client import OllamaClient
-from .database import Database, ItemRecord, ResultRecord
+from .database import Database, ItemRecord, ResultRecord, FailureRecord
 from .comfy_metadata import extract_comfy_metadata, has_comfy_metadata
 from .config import Config, ProcessingOptions, load_prompt
 from .utils.signatures import create_content_signature
@@ -141,12 +142,23 @@ class Processor:
                         str(e)
                     )
 
+                    # Store failure record for post-run analysis
+                    failure = FailureRecord(
+                        eagle_item_id=item.id,
+                        file_name=item.name,
+                        error_type=type(e).__name__,
+                        error_message=str(e),
+                        traceback=traceback.format_exc(),
+                        operation="process"
+                    )
+                    self.db.add_failure(failure)
+
                 progress.advance(task)
 
                 if progress_callback:
                     progress_callback(item.name, i + 1, len(items))
 
-        logger.info(f"Completed processing: {stats['processed']}/{stats['total']} items")
+        logger.info(f"Batch complete: {stats['processed']} processed, {stats['skipped']} skipped, {stats['failed']} failed")
         return stats
 
     async def _process_item(
@@ -309,6 +321,17 @@ class Processor:
                 except Exception as e:
                     logger.error(f"Failed to sync {item_record.file_name}: {e}", exc_info=True)
                     stats["failed"] += 1
+
+                    # Store failure record for post-run analysis
+                    failure = FailureRecord(
+                        eagle_item_id=item_record.eagle_item_id,
+                        file_name=item_record.file_name,
+                        error_type=type(e).__name__,
+                        error_message=str(e),
+                        traceback=traceback.format_exc(),
+                        operation="sync"
+                    )
+                    self.db.add_failure(failure)
 
                 progress.advance(task)
 
