@@ -14,9 +14,11 @@ from .database import Database, ItemRecord, ResultRecord
 from .comfy_metadata import extract_comfy_metadata, has_comfy_metadata
 from .config import Config, ProcessingOptions, load_prompt
 from .utils.signatures import create_content_signature
+from .logging_config import get_logger
 
 
 console = Console()
+logger = get_logger(__name__)
 
 
 class Processor:
@@ -56,6 +58,8 @@ class Processor:
             "failed": 0,
             "new_tags": 0
         }
+
+        logger.info(f"Starting processing for folder {options.folder_id}")
 
         # Verify Eagle connection
         if not await self.eagle.check_connection():
@@ -111,6 +115,7 @@ class Processor:
 
             for i, item in enumerate(items):
                 progress.update(task, description=f"[cyan]{item.name}[/cyan]")
+                logger.debug(f"Processing item {item.id}: {item.name}")
 
                 try:
                     result = await self._process_item(
@@ -127,6 +132,7 @@ class Processor:
 
                 except Exception as e:
                     stats["failed"] += 1
+                    logger.error(f"Failed to process {item.name}: {e}", exc_info=True)
                     console.print(f"[red]Error processing {item.name}: {e}[/red]")
 
                     # Update database with failure
@@ -141,6 +147,7 @@ class Processor:
                 if progress_callback:
                     progress_callback(item.name, i + 1, len(items))
 
+        logger.info(f"Completed processing: {stats['processed']}/{stats['total']} items")
         return stats
 
     async def _process_item(
@@ -257,6 +264,7 @@ class Processor:
             console.print("[yellow]No unsynced tags to push[/yellow]")
             return stats
 
+        logger.info(f"Syncing {len(tag_results)} items to Eagle")
         console.print(f"[bold]Syncing {len(tag_results)} items to Eagle...[/bold]")
 
         with Progress(
@@ -305,6 +313,7 @@ class Processor:
 
                 progress.advance(task)
 
+        logger.info(f"Sync complete: {stats['synced']} synced, {stats['failed']} failed")
         return stats
 
 

@@ -15,6 +15,7 @@ from .database import get_database
 from .eagle_client import get_eagle_client
 from .ollama_client import get_ollama_client
 from .processor import create_processor
+from .logging_config import setup_logging
 
 app = typer.Typer(
     name="qwen-tagger",
@@ -31,6 +32,23 @@ genealogy_app = typer.Typer(
 app.add_typer(genealogy_app, name="genealogy")
 
 console = Console()
+
+
+@app.callback()
+def main(
+    log_level: str = typer.Option(
+        "INFO",
+        "--log-level",
+        help="Log level: DEBUG, INFO, WARNING, ERROR"
+    ),
+    log_file: Optional[Path] = typer.Option(
+        None,
+        "--log-file",
+        help="Log file path (default: qwen_tagger.log)"
+    ),
+):
+    """Batch image captioning/tagging with Qwen3-VL via Ollama, integrated with Eagle."""
+    setup_logging(level=log_level, log_file=log_file)
 
 
 def run_async(coro):
