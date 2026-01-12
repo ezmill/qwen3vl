@@ -507,6 +507,73 @@ class Database:
             else:
                 conn.execute("DELETE FROM failures")
 
+    # Batch run operations
+
+    def start_batch_run(
+        self,
+        folder_id: str,
+        folder_name: str,
+        profile: str,
+        total_items: int
+    ) -> int:
+        """Start a new batch run. Returns the batch ID."""
+        with self._get_connection() as conn:
+            cursor = conn.execute("""
+                INSERT INTO batch_runs (
+                    eagle_folder_id, folder_name, profile, total_items, status
+                ) VALUES (?, ?, ?, ?, 'running')
+            """, (folder_id, folder_name, profile, total_items))
+            return cursor.lastrowid
+
+    def update_batch_progress(
+        self,
+        batch_id: int,
+        processed: int,
+        skipped: int,
+        failed: int
+    ):
+        """Update progress counts for a batch run."""
+        with self._get_connection() as conn:
+            conn.execute("""
+                UPDATE batch_runs
+                SET processed_count = ?, skipped_count = ?, failed_count = ?
+                WHERE id = ?
+            """, (processed, skipped, failed, batch_id))
+
+    def complete_batch_run(self, batch_id: int, status: str = "completed"):
+        """Mark a batch run as complete or interrupted."""
+        with self._get_connection() as conn:
+            conn.execute("""
+                UPDATE batch_runs
+                SET status = ?, completed_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (status, batch_id))
+
+    def get_incomplete_batch(
+        self,
+        folder_id: Optional[str] = None
+    ) -> Optional[BatchRun]:
+        """Get the most recent incomplete batch run, optionally for a specific folder."""
+        with self._get_connection() as conn:
+            if folder_id:
+                row = conn.execute("""
+                    SELECT * FROM batch_runs
+                    WHERE (status = 'running' OR status = 'interrupted')
+                      AND eagle_folder_id = ?
+                    ORDER BY started_at DESC
+                    LIMIT 1
+                """, (folder_id,)).fetchone()
+            else:
+                row = conn.execute("""
+                    SELECT * FROM batch_runs
+                    WHERE status = 'running' OR status = 'interrupted'
+                    ORDER BY started_at DESC
+                    LIMIT 1
+                """).fetchone()
+            if row:
+                return BatchRun(**dict(row))
+            return None
+
     # Reset operations
 
     def reset_folder(self, folder_id: str):
