@@ -87,6 +87,15 @@ class Processor:
 
         console.print(f"[dim]Found {len(items)} items[/dim]")
 
+        # Start batch run tracking
+        batch_id = self.db.start_batch_run(
+            options.folder_id,
+            folder.name,
+            options.profile,
+            len(items)
+        )
+        logger.info(f"Started batch run {batch_id}")
+
         # Load prompts
         tags_prompt = None
         caption_prompt = None
@@ -155,8 +164,21 @@ class Processor:
 
                 progress.advance(task)
 
+                # Update batch progress every 10 items or on last item
+                if (i + 1) % 10 == 0 or i == len(items) - 1:
+                    self.db.update_batch_progress(
+                        batch_id,
+                        stats["processed"],
+                        stats["skipped"],
+                        stats["failed"]
+                    )
+
                 if progress_callback:
                     progress_callback(item.name, i + 1, len(items))
+
+        # Mark batch as completed
+        self.db.complete_batch_run(batch_id, "completed")
+        logger.info(f"Batch run {batch_id} completed")
 
         logger.info(f"Batch complete: {stats['processed']} processed, {stats['skipped']} skipped, {stats['failed']} failed")
         return stats
