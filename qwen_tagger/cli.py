@@ -174,6 +174,77 @@ def status(
 
 
 @app.command()
+def failures(
+    operation: Optional[str] = typer.Option(None, "--operation", "-o", help="Filter by operation (process, sync)"),
+    limit: int = typer.Option(50, "--limit", "-n", help="Maximum failures to show"),
+    clear: bool = typer.Option(False, "--clear", help="Clear failures after displaying"),
+    detail: bool = typer.Option(False, "--detail", "-d", help="Show full traceback for failures"),
+    db_path: Optional[Path] = typer.Option(None, "--db", help="Database path")
+):
+    """View recent processing failures."""
+
+    config = get_default_config()
+    if db_path:
+        config.database_path = db_path
+
+    db = get_database(config.database_path)
+    failure_list = db.get_failures(operation=operation, limit=limit)
+
+    if not failure_list:
+        console.print("[green]No failures found[/green]")
+        return
+
+    console.print(f"[bold]Found {len(failure_list)} failures[/bold]")
+    console.print()
+
+    # If only one failure or --detail flag, show full traceback
+    show_detail = detail or len(failure_list) == 1
+
+    if show_detail:
+        for failure in failure_list:
+            console.print(f"[bold cyan]ID {failure.id}:[/bold cyan] {failure.file_name}")
+            console.print(f"  [dim]Operation:[/dim] {failure.operation}")
+            console.print(f"  [dim]Error:[/dim] {failure.error_type}: {failure.error_message}")
+            console.print(f"  [dim]Time:[/dim] {failure.created_at}")
+            if failure.traceback:
+                console.print(f"  [dim]Traceback:[/dim]")
+                for line in failure.traceback.strip().split('\n'):
+                    console.print(f"    [dim]{line}[/dim]")
+            console.print()
+    else:
+        table = Table(title="Recent Failures")
+        table.add_column("ID", style="dim")
+        table.add_column("File", style="cyan")
+        table.add_column("Error Type", style="red")
+        table.add_column("Operation", style="yellow")
+        table.add_column("Time", style="dim")
+
+        for failure in failure_list:
+            # Truncate filename if too long
+            filename = failure.file_name
+            if len(filename) > 40:
+                filename = filename[:37] + "..."
+
+            # Format time
+            time_str = str(failure.created_at)[:19] if failure.created_at else "N/A"
+
+            table.add_row(
+                str(failure.id),
+                filename,
+                failure.error_type,
+                failure.operation,
+                time_str
+            )
+
+        console.print(table)
+
+    if clear:
+        db.clear_failures(operation=operation)
+        cleared_msg = f"operation={operation}" if operation else "all"
+        console.print(f"[yellow]Cleared failures ({cleared_msg})[/yellow]")
+
+
+@app.command()
 def reset(
     folder_id: str = typer.Option(..., "--folder-id", "-f", help="Folder to reset"),
     db_path: Optional[Path] = typer.Option(None, "--db", help="Database path")
