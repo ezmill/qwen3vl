@@ -574,6 +574,16 @@ class Database:
                 return BatchRun(**dict(row))
             return None
 
+    def get_batch_history(self, limit: int = 5) -> list[BatchRun]:
+        """Get recent batch runs."""
+        with self._get_connection() as conn:
+            rows = conn.execute("""
+                SELECT * FROM batch_runs
+                ORDER BY started_at DESC
+                LIMIT ?
+            """, (limit,)).fetchall()
+            return [BatchRun(**dict(row)) for row in rows]
+
     # Reset operations
 
     def reset_folder(self, folder_id: str):

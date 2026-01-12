@@ -202,6 +202,42 @@ def status(
 
     console.print(table)
 
+    # Show resumable batch if any
+    incomplete = db.get_incomplete_batch(folder_id)
+    if incomplete:
+        console.print()
+        console.print("[yellow]Resumable batch found:[/yellow]")
+        console.print(f"  Folder: {incomplete.folder_name}")
+        progress = incomplete.processed_count + incomplete.skipped_count
+        console.print(f"  Progress: {progress}/{incomplete.total_items}")
+        console.print(f"  Started: {str(incomplete.started_at)[:19]}")
+        console.print()
+        console.print("[dim]Run 'qwen-tagger process --resume' to continue[/dim]")
+
+    # Show recent batch history
+    history = db.get_batch_history(limit=5)
+    if history:
+        console.print()
+        history_table = Table(title="Recent Batches")
+        history_table.add_column("Folder", style="cyan")
+        history_table.add_column("Status", style="green")
+        history_table.add_column("Progress", style="yellow")
+        history_table.add_column("Started", style="dim")
+
+        for batch in history:
+            status_style = "green" if batch.status == "completed" else "yellow" if batch.status == "running" else "red"
+            progress = batch.processed_count + batch.skipped_count
+            progress_str = f"{progress}/{batch.total_items}"
+            started = str(batch.started_at)[:16] if batch.started_at else "N/A"
+            history_table.add_row(
+                batch.folder_name[:30],
+                f"[{status_style}]{batch.status}[/{status_style}]",
+                progress_str,
+                started
+            )
+
+        console.print(history_table)
+
 
 @app.command()
 def failures(
