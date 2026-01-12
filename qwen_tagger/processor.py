@@ -1,6 +1,7 @@
 """Core processing logic for batch image tagging."""
 
 import asyncio
+import time
 import traceback
 from pathlib import Path
 from typing import Optional, Callable
@@ -88,6 +89,13 @@ class Processor:
             return stats
 
         console.print(f"[dim]Found {len(items)} items[/dim]")
+
+        # Log batch start for overnight monitoring
+        logger.info(f"Batch start: {len(items)} items in '{folder.name}' with profile '{options.profile}'")
+
+        # Track timing for progress logging
+        batch_start_time = time.time()
+        progress_interval = 100  # Log progress every N items
 
         # Start or resume batch run tracking
         if resume_batch_id:
@@ -179,14 +187,32 @@ class Processor:
                         stats["failed"]
                     )
 
+                # Log progress for overnight monitoring every N items
+                if (i + 1) % progress_interval == 0 or i == len(items) - 1:
+                    elapsed = time.time() - batch_start_time
+                    elapsed_min = elapsed / 60
+                    rate = (i + 1) / elapsed_min if elapsed_min > 0 else 0
+                    pct = (i + 1) / len(items) * 100
+                    logger.info(
+                        f"Progress: {i + 1}/{len(items)} ({pct:.1f}%) - "
+                        f"Processed: {stats['processed']}, Skipped: {stats['skipped']}, Failed: {stats['failed']} - "
+                        f"Elapsed: {int(elapsed_min)}m - Rate: {rate:.0f} items/min"
+                    )
+
                 if progress_callback:
                     progress_callback(item.name, i + 1, len(items))
 
         # Mark batch as completed
         self.db.complete_batch_run(batch_id, "completed")
-        logger.info(f"Batch run {batch_id} completed")
 
-        logger.info(f"Batch complete: {stats['processed']} processed, {stats['skipped']} skipped, {stats['failed']} failed")
+        # Log final summary with timing
+        total_elapsed = time.time() - batch_start_time
+        total_min = total_elapsed / 60
+        final_rate = len(items) / total_min if total_min > 0 else 0
+        logger.info(
+            f"Batch complete: {stats['processed']} processed, {stats['skipped']} skipped, "
+            f"{stats['failed']} failed - Total: {total_min:.1f}m ({final_rate:.0f} items/min)"
+        )
         return stats
 
     async def _process_item(
